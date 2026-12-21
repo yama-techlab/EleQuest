@@ -67,15 +67,16 @@ function edit(k,v){
  let j=current();if(k===5&&[1,3].some(x=>j.p[x]+duration([0,0,0,0,0,v])>10))return retry('候補を選び直そう','この開始時刻では50分の記録範囲を超えます。夏冬の家族案を選び直そう。');j.diff=null;j.p[k]=v
  log(pad(s.id+1)+' '+(j.first?'再検討':'試行')+'　'+brief(s.id,j.p));render()
 }
-function steps(n){window.speechSynthesis?.cancel();current().phase=n;render();window.scrollTo(0,0)}
+function steps(n){current().fullResearch=false;current().details=false;current().review=false;window.speechSynthesis?.cancel();current().phase=n;render();window.scrollTo(0,0)}
 function desk(){
  if(s.id==null)assign(Math.floor(Math.random()*10))
  let id=s.id,j=current(),h=homes[id],p=j.p,i=j.i,m=calc(id,p,i),v=verdict(id,p),q=j.phase
  let top='<div class="paper consult"><div class="row"><h2>依頼 '+pad(id+1)+'　'+h[0]+'</h2>'+b('依頼一覧 '+count()+'/10','roster()')+'</div><div class="trail">'+['聞き取り','診断・初案','技術者ミーティング','最終提案','報告'].map((n,k)=>'<span class="'+(q===k?'on':'')+'">'+(k+1)+' '+n+'</span>').join('')+'</div>'
- if(q===0)return top+familyGoal(id,journal(j))+(journal(j).guess==null?intro(id,j):investigation(id,j))+'</div>'
+ if(q===0&&j.fullResearch)return top+b('１つずつ進める画面に戻る','current().fullResearch=false;freshView()','gold')+familyGoal(id,journal(j))+investigation(id,j)+'</div>'
+ if(q===0)return top+familyWalk(id,j)+'</div>'
  if(q===2)return top+meeting()+'</div>'
  if(q===4)return top+report(id)+b('再相談して改善','reopen()','gold')+b('別の家庭へ','roster()')+' '+b('認定試験へ','enter(5)','gold')+' '+b('手帳へ','go(9)')+'</div>'
- let ts=Array.from({length:10},(_,a)=>timeAt(id,a)),idx=1+2*i
+ if(!j.details)return top+simplePlan(id,j)+'</div>';top+=b('１つずつ進める画面へ','current().details=false;render()');let ts=Array.from({length:10},(_,a)=>timeAt(id,a)),idx=1+2*i
  let grid=['時刻',...ts.map(t=>t.slice(3)),'他の機器',...m.rows.map(r=>r[0]),'ケトル',...m.rows.map(r=>r[1]),h[6],...m.rows.map(r=>r[2]),'家全体',...m.rows.map(r=>r[3]),h[8]?'共用回路':'２回路の大きい方',...m.rows.map(r=>r[4])]
  return top+familyGoal(id,journal(j))+planBar(j)+'<div class="seasoncols"><section><div class="row">'+seas.map((n,k)=>b(n+'の記録','current().i='+k+';render()',k===i?'active':'')).join('')+'<b>'+h[2]+'時台・５分ごとの電流（A）</b></div>'+bars(id,p,i)+'<div class="scroller"><div class="tgrid">'+grid.map((x,k)=>k%11===0?'<strong>'+x+'</strong>':'<span class="'+(k>55&&x>20||k>44&&k<55&&x>p[0]?'over':k>44||k>22&&x?'slot':'')+'">'+(x||'–')+'</span>').join('')+'</div></div><div class="hint"><b>最大 '+m.max+' / '+p[0]+' A　｜　対象回路の最大 '+m.branch+' / 20 A</b><br>50分間で '+Math.round(m.wh)+' Wh（約 '+(m.wh/1000).toFixed(2)+' kWh・'+(m.wh*.03).toFixed(1)+'円）</div>'+
  controls(id,j)+'<details><summary>配線・料金・計算のしくみ</summary>'+wiring(id)+'他の機器は冷暖房（夏 '+h[4]+' A・冬 '+h[5]+' A）と常時 '+h[3]+' A（空室灯 1 A 込み）、'+timeAt(id,h[13])+' から10分間の 4 A。<br>100 V・力率１で一定と仮定。５分ごとの A × 100 V × 5/60 時間を合計。教材用の架空料金は基本料 45円/A・月、従量分 30円/kWh。実際の遮断時刻や月全体の料金は推定しません。</details>'+
@@ -328,7 +329,7 @@ function sortDone(){
 const scenes=['同じ回路で２台を使う','契約だけを40 Aに変更','隣の差し口に移動','回路を分け、別室で暖房も使う','電流の行きと戻りが違う']
 const outcomes=['新たな遮断はない','回路①だけが切れる','回路②だけが切れる','契約容量の超過で全体が遮断','漏電の疑いで全体が遮断']
 function boardInit(n){
- s.board={n,on:[1,1,1,1,1],devices:[1,1,+(n===3)],amps:n===1?40:30,pred:-1}
+ s.board={guided:true,n,on:[1,1,1,1,1],devices:[1,1,+(n===3)],amps:n===1?40:30,pred:-1}
  s.rooms[0]=n===3?[2,1]:n===2?[1,0]:[0,1]
 }
 function boardData(){
@@ -356,7 +357,7 @@ function trial(){
 }
 function boardNext(){
  let z=s.board
- if(z.n===5)return
+ if(z.openLab)return returnLab();if(z.n===5)return
  ;(s.observed??=[])[z.n]=true
  if(z.n===4){boardInit(5);chosen=0;show=true}else boardInit(z.n+1)
  render();window.scrollTo(0,0)
@@ -370,7 +371,7 @@ function panel(){if(s.board?.n===5)return '';
  return '<div class="board"><strong>'+(free?'自由実験　２台を同時に使える配置へ':(z.n+1)+' / 5　'+scenes[z.n])+'</strong><div class="switches">'+switches+'</div>家全体の合計 ／ 契約上限　'+sum+' / '+z.amps+' A<br>'+load.map((a,i)=>'①②③'[i]+' '+a+' / 20 A').join('　')+'<p>'+(z.n===4?ampDiagram()+'故障記録の再生専用。行きと戻りに差があり、漏電遮断器の作動条件を満たした想定。':'家全体と各回路には別々の上限があるよ。A・Bは①、Cは②。大きい方の上限だけで判断していいかな？')+'</p>'+
  (!locked?'<div class="row">'+['ケトル 12 A','トースター 10 A','暖房 10 A'].map((t,i)=>b(t+' '+(z.devices[i]?'入':'切'),'boardChange(1,'+i+')',z.devices[i]?'active':'')).join('')+b('契約を'+(70-z.amps)+' Aで試す','boardChange(2,'+(70-z.amps)+')')+'</div>':'')+
  (res==null?'<label>このまま使うと、どこが切れる？'+optionList(['予想を選ぶ',...outcomes],z.pred+1,'s.board.pred=+this.value-1;save();boardTip()')+'</label>'+b('仮想試験を実行','trial()','gold'):'<div class="outcome">'+judge(z)+'<br><b>結果　'+outcomes[res]+'</b><br>'+['選んだ負荷は各上限内。切った回路には通電しません。','①の合計は '+load[0]+' A。契約変更でも分岐は20 Aまで。②③は影響を受けません。','②の負荷が上限を超えました。','各回路は範囲内でも合計 '+sum+' A。家全体の容量を超えました。','電流の差を検出。実物は触らず、離れて先輩技術者に知らせ、専門家に相談します。'][res]+'</div>'+
- (!free?b(z.n===4?'調査完了｜家族への提案へ':'次の実験へ｜'+scenes[z.n+1],'boardNext()','gold'):res===0&&z.on.every(Boolean)&&z.devices[0]&&z.devices[1]?b('この計画を報告する','explainBoard()','gold'):'２台と全回路を入れた状態で容量内にしよう。'))+' '+b('この実験を初期化','boardInit('+z.n+');render()')+'<small class="block">教材の簡略モデル。分岐→契約の順に判定。実物の作動時間や順序とは異なります。実際の分電盤には触れません。</small></div>'
+ (!free?b(z.openLab?'比較実験に戻る':z.n===4?'調査完了｜家族への提案へ':'次の実験へ｜'+scenes[z.n+1],'boardNext()','gold'):res===0&&z.on.every(Boolean)&&z.devices[0]&&z.devices[1]?b('この計画を報告する','explainBoard()','gold'):'２台と全回路を入れた状態で容量内にしよう。'))+' '+b('この実験を初期化','resetBoard('+z.n+');render()')+'<small class="block">教材の簡略モデル。分岐→契約の順に判定。実物の作動時間や順序とは異なります。実際の分電盤には触れません。</small></div>'
 }
 function explainBoard(){
  pop('<h2>なぜ２台を同時に使えた？</h2>'+['差し口を離すと消費電力が下がった','別の分岐回路に負荷を分けた','契約を変えると各分岐の上限も上がった'].map((t,i)=>b(t,'reasonBoard('+i+')','block')).join('')+closeBtn())
@@ -378,7 +379,7 @@ function explainBoard(){
 function reasonBoard(i){
  log('分電盤の説明 '+(i===1?'○':'再検討'))
  if(i!==1)return retry('配置は成功！ 仕組みを再確認','２台の合計は22 Aのまま。配線を表示して、①②の数値を比べよう。')
- s.boardOK=true;win()
+ s.boardOK=true;if(s.level===1&&!s.midpoint){$('modal').close();s.midpoint=true;render();return}win()
 }
 const clients=[
  ['契約を上げてもらえますか？','ケトルとドライヤーは別々に使っているつもりです。','娘「私が髪を乾かす間に、父がお湯を沸かしていました」','水筒用の湯を早めに用意するのはできます。','炊飯器'],
@@ -457,7 +458,7 @@ function notepad(id,j){
 }
 function checkNotes(){
  let id=s.id,n=journal(current()),todo=facts(id).filter((_,k)=>!n.seen.includes(k)).map(t=>t[0])
- if(nextInquiry(n))return doInquiry();if(!n.peakNote)return retry('使用記録で確かめよう','５分ごとの記録の最大値を読み取って、依頼人に聞き直そう。')
+ if(nextInquiry(n))return current().fullResearch?doInquiry():walkTo(0);if(!n.peakNote)return retry('使用記録で確かめよう','５分ごとの記録の最大値を読み取って、依頼人に聞き直そう。')
  if(todo.length)return retry('まだ確かめたい情報','未確認　'+todo.join('・')+'。記録は夏冬の５分間隔を確認し、仮想分電盤では結果を記録しよう。')
  if(n.fav.length<2||!n.fav.some(x=>[0,5,6,7].includes(x))||!n.fav.some(x=>[1,2,3,4,8,9].includes(x)))return retry('根拠を選ぼう','聞き取った情報と、数値や図で確かめた情報の両方に★を付けよう。')
  if(['gap','task'].some(k=>!s.text[k+id]?.trim()))return retry('ノートを確認','①問題と②課題の２つに、短く考えを残そう。')
@@ -488,7 +489,7 @@ function controls(id,j){
 }
 function feedback(id,p){
  let v=verdict(id,p),h=homes[id]
- return v.bad.length?'この条件では依頼できません。'+v.bad.join('、'):v.wishes.length?v.wishes.join('。'):low(p)?'電流は小さくなりました。沸かす時間と購入費も確認します。':v.cost>0?'生活時間は守れますね。月々の追加 '+v.cost/12+' 円をどう考えたらいいですか？':p.slice(1,5).some(t=>t!==2)?'この順番なら試せそうです。忙しい日にも続けられるか気になります。':'今のリズムで続けられそうです。'
+ return v.bad.length?'見直したい条件　'+v.bad.join('、'):v.wishes.length?v.wishes.join('。'):low(p)?'電流は小さくなりました。沸かす時間と購入費も確認します。':v.cost>0?'生活時間は守れますね。月々の追加 '+v.cost/12+' 円をどう考えたらいいですか？':p.slice(1,5).some(t=>t!==2)?'この順番なら試せそうです。忙しい日にも続けられるか気になります。':'今のリズムで続けられそうです。'
 }
 function holdPlan(){
  let j=current();j.saved??=[];if(j.saved.some(p=>String(p)===String(j.p)))return retry('この案は保存済み','開始時刻や契約など、条件を１つ変えてから相談しよう。')
@@ -508,7 +509,7 @@ function intro(id,j){
 }
 function guess(k){
  let n=journal(current());n.guess=k;log('第一印象 '+guesses[k]);render()
- pop('<h2>'+(k===3?'何を調べたら分かる？':'仮説として残しておこう')+'</h2>依頼だけでは断定できないよ。話と記録を照らし合わせて、説明できることを増やそう。'+closeBtn())
+ pop('<h2>'+(k===3?'何を調べたら分かる？':'まずは予想として残そう')+'</h2>依頼だけでは断定できないよ。話と記録を照らし合わせて、説明できることを増やそう。'+closeBtn())
 }
 function investigationReport(id,j){
  let n=journal(j)
@@ -529,13 +530,16 @@ function moreBadges(){
 }
 function extraValid(v){
  let int=(x,b)=>Number.isInteger(x)&&x>=0&&x<=b,arr=(a,f)=>Array.isArray(a)&&a.every(f)
+ if(v.lessonIndex!=null&&!int(v.lessonIndex,5))return false
+ let p=v.purchase
+ if(p&&(!int(p.page,2)||(p.page>0&&!int(p[0],2))||(p.page>1&&!int(p[1],2))))return false
  if(v.observed&&!Array.isArray(v.observed))return false
  if(v.sorts&&!arr(v.sorts,k=>k==null||int(k,5)))return false
  let z=v.board
  if(z&&(!int(z.n,5)||!arr(z.on,k=>int(k,1))||z.on.length!==5||!arr(z.devices,k=>int(k,1))||z.devices.length!==3||![30,40].includes(z.amps)||!int(z.pred+1,5)||z.result!=null&&!int(z.result,4)))return false
  return Object.values(v.jobs).every(j=>{
  let n=j.notes
- return (!n||int(n.tab,6)&&int(n.scale,3)&&int(n.season,1)&&arr(n.seen,k=>int(k,9))&&arr(n.fav,k=>int(k,9))&&(!n.viewed||arr(n.viewed,i=>int(i,1)))&&(!n.testA||[30,40,50].includes(n.testA)))&&(!j.saved||arr(j.saved,validPlan))&&(!j.history||arr(j.history,x=>validPlan(x.p)))&&(!j.back||[1,3].includes(j.back))
+ return (!n||(n.walk==null||int(n.walk,5))&&int(n.tab,6)&&int(n.scale,3)&&int(n.season,1)&&arr(n.seen,k=>int(k,9))&&arr(n.fav,k=>int(k,9))&&(!n.viewed||arr(n.viewed,i=>int(i,1)))&&(!n.testA||[30,40,50].includes(n.testA)))&&(!j.saved||arr(j.saved,validPlan))&&(!j.history||arr(j.history,x=>validPlan(x.p)))&&(!j.back||[1,3].includes(j.back))
  })
 }
 function logPanel(k){
@@ -586,10 +590,10 @@ function beginWork(unsure){
  }
  s.started=true;go(0)
 }
-function reflection(){return '<section><h2>自分の考えを比べよう</h2><b>'+promptIdea+'</b><div class="guide"><strong>出発前</strong>'+esc(s.text.before||'出発前の記録なし')+'</div>'+field('end','① 今の考えは？　変わったこと、変わらなかったことを書こう。')+field('basis','② そう考えた根拠は？　実験の結果、数値、依頼人の言葉から１つ挙げよう。')+'</section>'}
+function reflection(){return '<section><h2>自分の考えを比べよう</h2><b>'+promptIdea+'</b><div class="guide"><strong>出発前</strong>'+esc(s.text.before||'出発前の記録なし')+'</div>'+(s.text.mid?'<div class="guide">住宅街での気づき　'+esc(s.text.mid)+'</div>':'')+field('end','① 今の考えは？　変わったこと、変わらなかったことを書こう。')+field('basis','② そう考えた根拠は？　実験の結果、数値、依頼人の言葉から１つ挙げよう。')+'</section>'}
 function ampDiagram(){return '<div class="flowamp"><b>電源</b><b>行き　5.00 A →<br>← 戻り　4.95 A</b><b>機器</b><span>差は 0.05 A。別の道に流れた可能性があるよ。</span></div>'}
 function tip(t){return '<div class="guide hide"><strong>ミナ</strong>'+t+'</div>'}
-function support(a){
+function support(a){if(a===cases[11])return wireSketch()
  let html=''
  if(pg===1)html=tip(['電流（A）＝ 電力（W）÷ 電圧（V）<br>例　600 W ÷ 100 V ＝ 6 A','同時に使う機器の電流を足して、上限と比べよう。<br>例　6 A ＋ 9 A ＝ 15 A。20 Aまであと5 A。','① W ÷ 1000 で kW、合計の分数 ÷ 60 で時間に直す。<br>② kW × 時間 ＝ kWh。これに単価を掛ける。<details><summary>別の例を見る</summary>600 W を毎日10分、６日使うと、0.6 kW × 1時間 × 30円/kWh ＝ 18円。</details>'][step])
  if(a===watch[1]&&pg===4)html+=ampDiagram()
@@ -613,12 +617,12 @@ function boardTip(){
  target?.classList.add('nextfocus')
 }
 function jumpAction(){document.querySelector('.nextfocus')?.scrollIntoView({block:'center'})}
-function coach(){
+function coach(){if(pg===1&&sub||pg===3||pg===5&&!current()?.fullResearch||pg===2&&!s.board.openLab)return;
  let root=document.querySelector('#app .wrap'),put=(msg)=>root?.querySelector('h1')?.insertAdjacentHTML('afterend',tip(msg))
  let back=b('‹ 前の問題へ','reviewBack()')
  if(pg===0&&s.level<7){document.querySelector('.pin.active')?.classList.add('nextfocus');document.querySelector('.ribbon').textContent='岳ノ町市　▶ '+stages[s.level]+'へ'}
  if(pg===1&&!sub||pg===4||pg===6){
- put((step?back+' ':'')+(pg===1?'練習は３問。問題の数字と式を見て、答えを１つ選ぼう。スライダーは動かさなくても進めるよ。':pg===4?'新人技術者として判断しよう。商店街と認定試験では誤答で信頼度が10下がるよ。':'誤答で信頼度 −10。手帳の正答率は各問の初回回答で計算するよ。'))
+ put((step?back+' ':'')+(pg===1?'答えを１つ選ぼう。式は問題の下にあるよ。':pg===4?'新人技術者として判断しよう。商店街と認定試験では誤答で信頼度が10下がるよ。':'誤答で信頼度 −10。手帳の正答率は各問の初回回答で計算するよ。'))
  if(pg===1)document.querySelector('.choices').parentElement.style.order='-1'
  }
  if(pg===1&&sub){
@@ -640,12 +644,12 @@ function coach(){
 function missionBanner(problem,task,cls=''){
  return '<div class="missionBanner '+cls+'"><div><b>問題</b><span>'+problem+'</span></div><div><b>課題</b><span>'+task+'</span></div></div>'
 }
-function experimentGoal(){
+function experimentGoal(){if(s.board.openLab)return '<div class="invest">自由実験　'+b('比較実験に戻る','returnLab()','gold')+'</div>';
  let z=s.board
  return missionBanner('朝、お湯を沸かしながらパンを焼くと、電気が切れてしまう。','どんなときに、どこが切れる？　５つの実験で調べ、最後に２台を同時に使う方法を提案しよう。')+
  '<div class="invest">調査 '+(z.n+1)+' / 5　'+['２台を同じ回路につなぐと、どこが止まる？','契約を 30 A から 40 A に上げるだけで解決する？','A と B を入れ替えると、流れる電流は変わる？','回路を分けても、別室の暖房を加えたらどうなる？','別の故障記録も確認しよう。行きと戻りの電流が違うときは？'][z.n]+'</div>'
 }
-function mission(t){
+function mission(t){if(s.midpoint&&s.level===1)return middleNote();
  let box=document.createElement('div');box.innerHTML=t
  let z=s.board,{a}=setup(),{load,sum}=boardData(),done=z.result!=null,ok=done&&z.result===0
  let over=load.findIndex(x=>x>20)
@@ -692,9 +696,9 @@ let rotation={}
 function choiceOrder(a){let ids=a[2].map((_,i)=>i),r=(rotation[pg]||0)%ids.length;return ids.slice(r).concat(ids.slice(0,r))}
 function retryStage(i){
  rotation[i+1]=((rotation[i+1]||0)+1)%3
- if(i===0)s.sorts=[]
+ if(i===0){s.sorts=[];s.lessonIndex=0}
  if(i===1)boardInit(0)
- if(i===2)s.cafe=[0,0,0]
+ if(i===2){s.cafe=[0,0,0];delete s.purchase}
  if(i===6)s.rooms[2]=[0,1]
  go(i+1)
 }
@@ -786,3 +790,139 @@ function planJump(i){
 document.addEventListener('dragover',e=>{let t=e.target.closest('.outlet');if(t)t.classList.add('aim')})
 document.addEventListener('dragleave',e=>e.target.closest('.outlet')?.classList.remove('aim'))
 document.addEventListener('dragend',()=>document.querySelectorAll('.aim').forEach(t=>t.classList.remove('aim')))
+
+// 2.2  一つの画面で一つの判断
+const miniSteps=[
+ ['店主「朝はお客さんを待たせたくない」','何を伝えている？',['店主の願い','測った数値'],0,'「こうしたい」という気持ちが、願いだよ。'],
+ ['「昨日も電気が切れた」と店主が話した。','何から分かった？',['記録を見た','人から聞いた'],1,'聞いた話は、いつ、どこで起きたかを調べる手がかりになる。'],
+ ['記録表には「最大 22 A」とある。','これはどちら？',['記録で確かめたこと','自分の予想'],0,'表にある数値は、記録で確かめられるね。'],
+ ['「２台を一緒に使ったせいかもしれない」','原因はもう決まった？',['確かめた','まだ予想'],1,'調べて確かめられる予想を「仮説」と呼ぶよ。'],
+ ['どの回路が切れたかは、まだ調べていない。','今の段階で言えることは？',['回路①が切れた','どの回路かは分からない'],1,'分からないことが見つかったね。次は回路ごとの記録を見よう。']
+]
+function freshView(){render();window.scrollTo(0,0)}
+function focusLine(label,title){return '<div class="focusLine"><span>'+label+'</span><strong>'+title+'</strong></div>'}
+function memoPractice(){
+ let k=s.lessonIndex||0,a=miniSteps[k]
+ if(k>=5)return '<div class="paper lean">'+focusLine('調査メモ　5 / 5','最初の現場に向かおう')+'<p>家族の話を聞いたら、数値で予想を確かめよう。</p>'+b('研修を完了','win()','gold')+'</div>'
+ return '<section class="lean paper">'+focusLine('ミナの調査メモ　'+(k+1)+' / 5',k<2?'ミナと一緒に、言葉を分けよう':'今度は自分で見分けよう')+
+ (k<2?'<p class="soft">ミナ「'+(k?'誰が話したかに注目しよう。':'例を見よう。「涼しくしたい」は願い。「室温28℃」は測った数値だよ。')+'」</p>':'')+'<blockquote>'+a[0]+'</blockquote><h2>'+a[1]+'</h2><div id="memoActions">'+a[2].map((v,i)=>b(v,'memoAnswer('+i+')')).join(' ')+'</div><div id="memoHint" role="status"></div><p>'+b('‹ 前へ',k?'s.lessonIndex--;freshView()':'reviewBack()','quiet')+'</p></section>'
+}
+function memoAnswer(i){
+ let k=s.lessonIndex||0,a=miniSteps[k],ok=i===a[3]
+ log('調査メモ '+a[0]+'　'+a[2][i]+(ok?' ○':' 再確認'))
+ if(!ok){$('memoHint').innerHTML=tip(a[4]+'　もう一度選んでみよう。');return}
+ s.lessonIndex=k+1;s.sorted=k===4;save()
+ $('memoActions').innerHTML='<p class="soft">✓ '+a[2][i]+'　'+a[4]+'</p>'+b(k===4?'研修を完了':'次のメモへ',k===4?'win()':'freshView()','gold')
+ $('memoHint').innerHTML=''
+}
+const labCards=[
+ ['２台を同時に使うと？','トースターを追加','契約30 A、回路①は20 Aまで','①に 12 A ＋ 10 A。合計22 Aは20 Aを超えるよ。',[0,1]],
+ ['契約だけ上げれば解決する？','契約 30 A → 40 A','２台の位置と電流、各回路の上限','家全体に余裕が増えても、回路①の上限は20 Aのまま。',[1,0]],
+ ['隣の差し口に移すと？','調査１の A と B を交換','契約30 A、２台の電流','AとBは同じ回路。入れ替えても①に22 Aが流れようとする。',[0,1]],
+ ['回路を分けた後、暖房も使うと？','別室の暖房 0 A → 10 A','契約30 A、２台は別々の回路','①10 A ＋ ②12 A ＋ ③10 A ＝ 32 A。家全体で2 A超過。',[0,3]],
+ ['行きと戻りの電流が違うと？','故障時の記録と正常時の記録','同じ機器、行きは 5.00 A','戻りが 0.05 A 少ない。別の道へ流れた可能性がある。今回は漏電遮断器が作動した記録だよ。',[1,4]]
+]
+function prepareRound(){
+ if(pg!==2)return
+ if(!s.board)boardInit(0)
+ let z=s.board
+ if(z.n<5&&!z.guided)boardInit(z.n)
+}
+function resetBoard(n){let free=s.board.openLab;boardInit(n);if(free)s.board.openLab=true}
+function returnLab(){boardInit(s.board.n);freshView()}
+function guidedBoard(){
+ let z=s.board,k=z.n,a=labCards[k],r=boardData(),end=z.result!=null
+ let data=[[[12,0,0],30],[[22,0,0],30],[[22,0,0],30],[[10,12,0],30]][k]
+ let chart=k===4?'<h3>故障記録を比べよう</h3><p>正常　行き 5.00 A ／ 戻り 5.00 A</p>'+ampDiagram()+'<p>実物に触れず、現場を離れて専門家に相談します。</p>':
+ '<div class="branchMap"><div>①　A・B<br>'+[0,1].filter(i=>s.rooms[0][i]<2).map(i=>['ケトル','トースター'][i]+' → '+'ABC'[s.rooms[0][i]]).join('<br>')+'</div><div>②　C<br>'+(k===3?'ケトル → C':'未使用')+'</div><div>③　別室<br>暖房 '+(k===3?'入':'切')+'</div></div><table class="briefTable"><tr><th>比べる場所</th><th>変更前</th><th>変更後</th><th>上限</th></tr>'+
+ ['回路①','回路②','回路③','家全体'].map((v,i)=>'<tr><th>'+v+'</th><td>'+(i===3?data[0].reduce((a,b)=>a+b):data[0][i])+' A</td><td><b>'+(i===3?r.sum:r.load[i])+' A</b></td><td>'+(i===3?(k===1?'30 → ':'')+z.amps:20)+' A</td></tr>').join('')+'</table><small>ケトル12 A、トースター10 A。表は使用に必要な電流。</small>'
+ return '<div class="wrap compact">'+focusLine('住宅街　調査 '+(k+1)+' / 5',a[0])+'<div class="twins"><div class="paper">'+chart+'</div><div class="paper"><div class="constant"><b>変えるもの</b>'+a[1]+'</div><div class="constant"><b>同じにするもの</b>'+a[2]+'</div>'+
+ (end?'<div class="soft" role="status">'+judge(z)+'<br><b>結果　'+outcomes[z.result]+'</b><br>'+a[3]+'</div>'+b(k===4?'自分で配置を考える ›':'次の実験へ ›','boardNext()','gold block')+b('予想をやり直す','returnLab()','quiet'):
+ '<h3>'+(k===4?'どちらの記録？':'変えた後の結果を予想しよう')+'</h3>'+a[4].map(i=>b(outcomes[i],'s.board.pred='+i+';trial()','block')).join('')+'<details><summary>ミナのヒント</summary>'+(k===4?'行きと戻りを引き算しよう。':'変更後と上限を、同じ行で比べてみよう。')+'</details>')+'</div></div>'+(k<4?b('自由にブレーカーを試す（任意）','boardInit('+k+');s.board.openLab=true;freshView()','quiet'):'')+'<p class="whiteNote">画面上の簡略モデル。実際に切れるまでの時間は機器によって異なります。</p></div>'
+}
+function middleNote(){return '<section class="wrap paper lean">'+focusLine('住宅街　解決！','ミナ「最初の考えと比べて、今はどう？」')+'<p class="soft">出発前　'+esc(s.text.before||'記録なし')+'</p>'+field('mid','気づいたことを一言（任意）')+b('住宅街を完了','delete s.midpoint;win()','gold')+'</section>'}
+cases[11]=['半断線と短絡','図Ａでは、コードの中の細い線が何本か切れています。この状態の名前は？',['半断線','短絡'],0,'Ａは半断線。Ｂのように異なる極の線が直接つながると短絡。']
+function wireSketch(){return '<svg viewBox="0 0 320 104" role="img" aria-label="図Ａ 同じ束の一部が途切れた状態。図Ｂ 異なる極の線が接触した状態" style="width:100%;max-height:150px"><rect width="320" height="104" rx="10" fill="#eef5f5"/><g fill="#163949" font-size="14"><text x="15" y="21">Ａ　一部が切れる</text><text x="175" y="21">Ｂ　２本が接触</text></g><g fill="none" stroke-width="5" stroke-linecap="round"><path stroke="#b95712" d="M14 45H65L69 38M87 45H143M14 57H143M14 69H65L71 78M87 69H143M14 81H143M179 43H220L239 61L259 43H302"/><path stroke="#006a91" d="M179 79H220L239 61L259 79H302"/></g></svg>'}
+const appliances=[
+ [['標準',3000,1000,6],['時短',4500,1200,4],['低出力',5600,800,7]],
+ [['標準',4000,900,5],['時短',5300,1100,4],['低出力',4700,700,7]]
+]
+function applianceIcon(i){
+ return '<svg viewBox="0 0 100 70" width="72" height="51" aria-hidden="true"><g stroke="#164553" stroke-width="4" fill="#f1d094" stroke-linejoin="round">'+(i?'<rect x="5" y="13" width="90" height="48" rx="9"/><rect x="13" y="21" width="59" height="31" rx="4" fill="#1a5260"/><path stroke="#ffc256" d="M20 42H65"/><circle cx="83" cy="30" r="5" fill="white"/>':'<path fill="none" stroke-width="7" d="M60 16Q99 8 82 47L65 50"/><path d="M26 16L6 10 24 36Q10 64 34 64H61Q79 64 65 16Z"/><path d="M32 8H57M46 26V50"/>')+'</g></svg>'
+}
+function bill(a){return a[2]*a[3]/60*30/1000*30}
+function selectDevice(i,k){let p=s.purchase;p[i]=k;p.page=i+1;log(['ケトル','トースター'][i]+' '+appliances[i][k][0]);freshView()}
+function shop(){
+ let p=s.purchase??={page:0},i=p.page
+ let t=focusLine('湖畔のカフェ　'+(i+1)+' / 3',['お湯を沸かすケトルを選ぼう','パンを焼くトースターを選ぼう','同時に使う？　時間を分ける？'][i])
+ let nav=i?b('‹ '+(i===2?'トースター':'ケトル')+'を選び直す','s.purchase.page--;freshView()','quiet'):b('‹ 依頼を聞き直す','sub=0;freshView()','quiet')
+ if(i<2)return hud()+'<section class="wrap compact">'+t+'<div class="paper"><p>店長「２台で１万円以内にしたいです。毎月の電気代も気になります」</p>'+(i?'<p class="soft">ケトル '+appliances[0][p[0]][1]+' 円　／　残り '+(10000-appliances[0][p[0]][1])+' 円</p>':'')+'<div class="deviceGrid">'+appliances[i].map((a,k)=>{
+ let over=i?appliances[0][p[0]][1]+a[1]-10000:0
+ return '<article>'+applianceIcon(i)+'<h3>'+a[0]+'型</h3><b>'+a[1]+' 円</b><p>'+a[2]+' W × '+a[3]+' 分</p>月の電気代 '+bill(a).toFixed(1)+' 円<p class="danger">'+(over>0?'予算を '+over+' 円超過':'　')+'</p>'+b('この機種にする','selectDevice('+i+','+k+')','block')+'</article>'
+ }).join('')+'</div><small>教材用の架空の機種。毎日１回、30日間、30円/kWhで試算。基本料は含みません。</small></div>'+nav+'</section>'
+ let a=appliances[0][p[0]],c=appliances[1][p[1]],cost=a[1]+c[1],watts=300+(p.split?Math.max(a[2],c[2]):a[2]+c[2]),ok=cost<=10000&&watts<=2000
+ return hud()+'<section class="wrap compact">'+t+'<div class="twins"><div class="paper">店長「開店前にお湯を沸かしてもいいですよ」<p>'+b('２台を同時に使う','s.purchase.split=false;render()',!p.split?'active':'')+' '+b('お湯を先に沸かす','s.purchase.split=true;render()',p.split?'active':'')+'</p><p>ケトル '+a[2]+' W ・ トースター '+c[2]+' W<br>照明は常に 300 W。同じ回路で使うよ。</p>'+nav+'</div><div class="paper">'+limit('購入費',cost,10000,'円','機種を選び直そう。')+limit('最大電力',watts,2000,'W','使う時間を分ける方法もあるよ。')+'<p>２台の月の電気代　'+(bill(a)+bill(c)).toFixed(1)+' 円</p>'+field('cafe','選んだ理由をひとこと（任意）')+(ok?b('店長に報告','shopDone()','gold block'):'<b class="danger">上限を超えた条件を見直そう。</b>')+'</div></div></section>'
+}
+function shopDone(){
+ let p=s.purchase,a=appliances[0][p[0]],c=appliances[1][p[1]]
+ s.order='ケトル '+a[0]+'型・トースター '+c[0]+'型／'+(p.split?'湯沸かしを先に':'同時使用')+'　購入 '+(a[1]+c[1])+' 円・２台の電気代 '+(bill(a)+bill(c)).toFixed(1)+' 円/月'
+ log(s.order);win()
+}
+function walkTo(k){
+ let n=journal(current())
+ if(k>=1)mark(0)
+ if(k>=2)[1,5,6,7].forEach(mark)
+ if(k>=3){[2,3,4,9].forEach(mark);n.compared=true}
+ if(k>=4)mark(8)
+ n.walk=k;freshView()
+}
+function firstGuess(i){
+ let n=journal(current());n.guess=i;log('最初の予想 '+guesses[i]);walkTo(1)
+}
+function readPeak(){
+ let id=s.id,n=journal(current()),r=calc(id,initial(id),n.season)
+ if($('peakAnswer').valueAsNumber!==r.max){$('peakTip').innerHTML=tip('一番長い棒の右にある数字を入力しよう。単位の A は不要だよ。');$('peakAnswer').focus();return}
+ n.peakNote=peakCaption(id,n.season);n.verified=n.season;log(n.peakNote);walkTo(2)
+}
+function diagnose(k){
+ let id=s.id,n=journal(current()),cap=homes[id][9],r=calc(id,initial(id),n.season),a=+(r.max>cap)+2*(r.branch>20)
+ log('診断 '+seas[n.season]+' '+diagNames[k]+(k===a?' ○':' 再確認'))
+ if(k!==a){$('diagHint').innerHTML=tip('家全体は '+r.max+' A '+(r.max>cap?'＞':'≦')+' '+cap+' A、分岐は '+r.branch+' A '+(r.branch>20?'＞':'≦')+' 20 A。上限と同じなら超えていないよ。');return}
+ n.panelNote=seas[n.season]+'の家全体 '+r.max+' A（契約 '+cap+' A）、分岐 '+r.branch+' A。'+diagNames[a]+'。';walkTo(4)
+}
+const diagNames=['どちらも範囲内','家全体だけ超過','分岐だけ超過','両方が超過']
+function familyWalk(id,j){
+ let n=journal(j),p=initial(id),h=homes[id],f=facts(id),i=n.season,r=calc(id,p,i)
+ let k=n.walk??(n.guess==null?0:!n.peakNote?1:sequence.some(x=>!surveyed(n,x))?2:nextInquiry(n)?4:5)
+ let title=['家族の話を聞いて、最初の予想を選ぼう','５分ごとの記録で、一番大きな電流を探そう','家族に聞き直すと、何が分かった？','２つの上限と比べよう','提案の根拠を２種類選ぼう','この家で解決したいことをまとめよう'][k]
+ let top=focusLine('調査　'+(k+1)+' / 6',title),body=''
+ if(k===0)body='<div class="twins"><div class="town"><b>'+h[0]+'</b></div><div><blockquote>「'+clients[id][0]+'」</blockquote><b>'+interview[id][0]+'</b><p class="soft">'+f[0][1]+'</p>何が原因だと思う？　あとで見直せるよ。'+guesses.map((u,x)=>b(u,'firstGuess('+x+')','block')).join('')+'</div></div>'
+ if(k===1){
+ let vals=r.rows.map(x=>x[3]).concat([h[3]+h[i+4],h[3]+h[i+4]])
+ body='<div class="twins"><section><b>'+seas[i]+'　'+h[2]+'時台の家全体</b><div class="trace">'+vals.map((v,x)=>'<div><b>'+timeAt(id,x)+'</b><i style="background:#167673;width:'+v/r.max*100+'%"></i><strong>'+v+' A</strong></div>').join('')+'</div></section><section><p>家族「'+f[0][1]+'」</p><label>最大は何 A？<input id="peakAnswer" type="number" placeholder="数字だけ入力" onkeydown="if(event.key===&quot;Enter&quot;)readPeak()"></label><div id="peakTip" role="status"></div>'+b('この時間について聞く ›','readPeak()','gold block')+'</section></div>'
+ }
+ if(k===2)body='<p class="soft">'+esc(n.peakNote)+'</p><b>'+interview[id][1]+'</b><blockquote>'+f[5][1]+'</blockquote><div class="twins"><section><b>家族の願い</b><p>'+f[6][1]+'</p></section><section><b>予算</b><p>'+f[7][1]+'</p></section></div>'+b('配線と季節の違いを調べる ›','walkTo(3)','gold')
+ if(k===3)body='<p>'+f[2][1]+'</p><div class="twins"><section>'+shortTable(id,p)+'<details><summary>家電・契約の表示を見る</summary>'+f[3][1]+'<p>'+f[4][1]+'</p>'+knowledge()+'</details></section><section><h3>'+seas[i]+'に上限を超えるのは？</h3><div class="binary">'+diagNames.map((x,q)=>b(x,'diagnose('+q+')')).join('')+'</div><div id="diagHint" role="status"></div></section></div>'
+ if(k===4){
+ let both=!nextInquiry(n)
+ body='<p>★を付けた内容が次の記入欄に表示されるよ。</p><div class="twins">'+[[6,5,7],[8,9,2]].map((ids,m)=>'<section><h3>'+['① 家族の言葉','② 数値・配線'][m]+'</h3>'+notesList(id,j,false,[...new Set([...ids,...n.fav.filter(x=>(m?dataIDs:talkIDs).includes(x))])])+'</section>').join('')+'</div>'+(both?b('選んだ根拠をノートへ ›','walkTo(5)','gold block'):'<p class="soft">'+nextInquiry(n)[1]+'　☆を押そう。</p>')
+ }
+ if(k===5)body='<div class="twins"><section>'+chosenFacts(id,j)+'<p>最初の予想　'+esc(guesses[n.guess])+'</p><small>予想と違ったことも、判断の手がかりになるよ。</small></section><section>'+field('gap'+id,'問題　どんなことに困っている？')+field('task'+id,'課題　何を守って、どうしたい？')+'<details><summary>自分の優先順位・追加メモ（任意）</summary>'+optionList(priorities,j.pre,'current().pre=+this.value;save()')+field('goal'+id,'願い')+field('hyp'+id,'原因の予想')+field('unknown'+id,'さらに調べたいこと')+'</details>'+b('提案を試す ›','checkNotes()','gold block')+'</section></div>'
+ return top+'<div class="walkBody">'+body+'</div>'+(k?b('‹ 前へ','walkTo('+(k-1)+')','quiet'):'')+(k>=3?b('詳しい記録と配線を見る','current().fullResearch=true;freshView()','quiet'):'')
+}
+function shortTable(id,p){
+ let rows=seas.map((x,i)=>calc(id,p,i))
+ return '<table class="briefTable"><tr><th>最大電流</th><th>夏</th><th>冬</th><th>上限</th></tr>'+['max','branch'].map((key,i)=>'<tr><th>'+['家全体','対象の分岐'][i]+'</th>'+rows.map(r=>'<td>'+r[key]+' A</td>').join('')+'<th>'+(i?20:p[0])+' A</th></tr>').join('')+'</table>'
+}
+function simplePlan(id,j){
+ let p=j.p,h=homes[id],v=verdict(id,p),a=j.saved||[],final=j.phase===3
+ let top=focusLine(final?'最終提案':'初案　'+Math.min(2,a.length)+' / 2 案',j.review?'提案を選んだ理由を伝えよう':final?'同僚の案を、この家に合わせよう':a.length===0?'家族が選べる時間で１案試そう':a.length===1?'条件を１つ変え、もう１案試そう':'２案を比べて初案を決めよう')
+ let nav=b('詳しい表と全操作','current().details=true;freshView()','quiet')
+ if(j.review)return top+'<div class="twins"><section>'+shortTable(id,p)+'<p>'+esc(brief(id,p))+'</p>'+chosenFacts(id,j)+'</section><section>'+(final?proofBox(id,j)+'<label>同僚の案をどうした？'+optionList(decisions,j.choice,'current().choice=+this.value;save()')+'</label><label>最後に重視したこと'+optionList(priorities,j.post,'current().post=+this.value;save()')+'</label>'+field('final'+id,'どんな数値や家族の言葉で決めた？')+b('家族に報告する','finishJob()','gold block'):field('why'+id,'数値と家族の希望から、選んだ理由は？')+b('初案を記録して相談へ','freezePlan()','gold block'))+'</section></div>'+b('‹ 設定に戻る','current().review=false;freshView()','quiet')
+ let right=shortTable(id,p)+'<div class="'+(v.bad.length||v.wishes.length?'warn':'soft')+'">'+feedback(id,p)+'</div><p>購入 '+buy(p)+' 円 ／ 上限 '+caps[id]+' 円<br>基本料の変化　年 '+v.cost+' 円 ／ 増額は '+h[10]+' 円まで</p>'
+ let permitted=seas.every((_,i)=>agreed(id,p,i)),ready=final?v.ok&&!v.wishes.length:permitted&&a.length>=2&&a.some(x=>String(p)===String(x))
+ if(!final)right+=(a.length<3?b('この案を相談・保存','holdPlan()','block'):'')+a.map((u,k)=>'<p>'+b((String(p)===String(u)?'✓ ':'')+'案'+(k+1)+'を反映','usePlan('+k+')')+' '+u[0]+' A ／ 冬 '+calc(id,u,1).max+' A '+b('外す','current().saved.splice('+k+',1);render()','quiet')+'</p>').join('')
+ if(ready)right+=b('この案の理由を書く ›','current().review=true;freshView()','gold block')
+ else if(!final&&a.length>=2)right+='<p>保存した案を反映し、夏と冬の両方で家族の候補を選べているか確認しよう。</p>'
+ return top+'<div class="twins"><section>'+wish(id)+'<div class="row">'+seas.map((x,i)=>b(x+'の時刻','current().i='+i+';render()',j.i===i?'active':'')).join('')+'</div>'+controls(id,j)+'</section><section>'+right+(final?b('同僚案を試す','usePlan(-2)')+b('初案に戻す','usePlan(-3)')+b('交換に戻る','steps(2)'):'')+'</section></div>'+nav+' '+b('調査に戻る','current().back=current().phase;journal(current()).walk=nextInquiry(journal(current()))?0:5;steps(0)','quiet')
+}
